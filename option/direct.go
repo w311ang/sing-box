@@ -5,6 +5,7 @@ import (
 
 	E "github.com/sagernet/sing/common/exceptions"
 	"github.com/sagernet/sing/common/json"
+	"github.com/sagernet/sing/common/json/badoption"
 )
 
 type DirectInboundOptions struct {
@@ -14,7 +15,13 @@ type DirectInboundOptions struct {
 	OverridePort    uint16      `json:"override_port,omitempty"`
 }
 
+type DirectRejectOptions struct {
+	IPIsPrivate bool                       `json:"ip_is_private,omitempty"`
+	IPCIDR      badoption.Listable[string] `json:"ip_cidr,omitempty"`
+}
+
 type _DirectOutboundOptions struct {
+	Reject *DirectRejectOptions `json:"reject,omitempty"`
 	DialerOptions
 	// Deprecated: Use Route Action instead
 	OverrideAddress string `json:"override_address,omitempty" schema:"omit"`

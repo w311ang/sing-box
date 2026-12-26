@@ -33,6 +33,7 @@ var (
 )
 
 type DefaultDialer struct {
+	reject                 *DestinationReject
 	dialer4                tfo.Dialer
 	dialer6                tfo.Dialer
 	udpDialer4             net.Dialer
@@ -291,6 +292,9 @@ func (d *DefaultDialer) DialContext(ctx context.Context, network string, address
 		return nil, E.New("domain not resolved")
 	}
 	if d.networkStrategy == nil || !d.canUseNetworkStrategy.Load() {
+		if err := d.reject.Check(address.Addr); err != nil {
+			return nil, err
+		}
 		if d.netns == "" && address.Addr.Zone() == "" && isLinkScoped(address.Addr) {
 			if d.bindInterface != "" {
 				address.Addr = address.Addr.WithZone(d.bindInterface)
@@ -380,6 +384,9 @@ func (d *DefaultDialer) DialParallelNetwork(ctx context.Context, network string,
 }
 
 func (d *DefaultDialer) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
+	if err := d.reject.Check(destination.Addr); err != nil {
+		return nil, err
+	}
 	if d.networkStrategy == nil || !d.canUseNetworkStrategy.Load() {
 		packetConn, err := listener.ListenNetworkNamespace[net.PacketConn](ctx, d.netns, func() (net.PacketConn, error) {
 			listenConfig := d.udpListener
@@ -443,6 +450,9 @@ func (d *DefaultDialer) listenSerialInterfacePacket(ctx context.Context, destina
 	}
 	if strategy == nil {
 		return d.ListenPacket(ctx, destination)
+	}
+	if err := d.reject.Check(destination.Addr); err != nil {
+		return nil, err
 	}
 	network := N.NetworkUDP
 	if destination.IsIPv4() && !destination.Addr.IsUnspecified() {

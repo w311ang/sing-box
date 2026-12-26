@@ -54,6 +54,7 @@ type Outbound struct {
 	isEmpty        bool
 	myAddresses    common.TypedValue[[]netip.Prefix]
 	icmpPort       *ping.Port
+	reject         *dialer.DestinationReject
 }
 
 func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.DirectOutboundOptions) (adapter.Outbound, error) {
@@ -61,7 +62,12 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 	if options.Detour != "" {
 		return nil, E.New("`detour` is not supported in direct context")
 	}
+	reject, err := dialer.NewDestinationReject(options.Reject)
+	if err != nil {
+		return nil, err
+	}
 	outboundDialer, err := dialer.NewWithOptions(dialer.Options{
+		Reject:         reject,
 		Context:        ctx,
 		Options:        options.DialerOptions,
 		RemoteIsDomain: true,
@@ -78,7 +84,8 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 		//nolint:staticcheck
 		domainStrategy: C.DomainStrategy(options.DomainStrategy),
 		dialer:         outboundDialer.(parallelResolveDialer),
-		isEmpty: reflect.DeepEqual(options.DialerOptions, option.DialerOptions{
+		reject:         reject,
+		isEmpty: reject == nil && reflect.DeepEqual(options.DialerOptions, option.DialerOptions{
 			AbstractDialerOptions: option.AbstractDialerOptions{UDPFragmentDefault: true},
 		}),
 	}
@@ -187,6 +194,10 @@ func (h *Outbound) ListenPacket(ctx context.Context, destination M.Socksaddr) (n
 	metadata.Outbound = h.Tag()
 	metadata.Destination = destination
 	h.logger.InfoContext(ctx, "outbound packet connection")
+	if h.reject != nil {
+		conn, _, err := h.listenPacketWithDestination(ctx, destination, true)
+		return conn, err
+	}
 	conn, err := h.dialer.ListenPacket(ctx, destination)
 	if err != nil {
 		return nil, err
@@ -202,12 +213,24 @@ func (h *Outbound) ListenPacketWithDestination(ctx context.Context, destination 
 	metadata.Outbound = h.Tag()
 	metadata.Destination = destination
 	h.logger.InfoContext(ctx, "outbound packet connection")
+	return h.listenPacketWithDestination(ctx, destination, !metadata.UDPDisableDomainUnmapping)
+}
+
+func (h *Outbound) packetConn(conn net.PacketConn) *iponly.PacketConn {
+	c := iponly.NewPacketConn(h.logger, conn)
+	if h.reject != nil {
+		c.CheckDestination = h.reject.Check
+	}
+	return c
+}
+
+func (h *Outbound) listenPacketWithDestination(ctx context.Context, destination M.Socksaddr, unmap bool) (net.PacketConn, netip.Addr, error) {
 	conn, destinationAddress, err := h.dialer.ListenPacketWithDestination(ctx, destination)
 	if err != nil {
 		return nil, netip.Addr{}, err
 	}
-	packetConn := iponly.NewPacketConn(h.logger, conn)
-	if destinationAddress.IsValid() && !metadata.UDPDisableDomainUnmapping {
+	packetConn := h.packetConn(conn)
+	if destinationAddress.IsValid() && unmap {
 		return bufio.NewNATPacketConn(packetConn, M.SocksaddrFrom(destinationAddress, destination.Port), destination), netip.Addr{}, nil
 	}
 	return packetConn, destinationAddress, nil
@@ -215,6 +238,10 @@ func (h *Outbound) ListenPacketWithDestination(ctx context.Context, destination 
 
 func (h *Outbound) PreMatchFlow(network string, destination netip.Addr) adapter.PreMatchAction {
 	if network == N.NetworkICMP && h.icmpPort != nil {
+		// FakeIP pre-match probes flow support before supplying a resolved address.
+		if destination.IsValid() && h.reject != nil && h.reject.Blocked(destination) {
+			return adapter.PreMatchReject
+		}
 		if h.isMyLoopbackAddress(destination) {
 			h.logger.Error("reject ", network, " connection to ", destination, ": loopback connection to TUN range")
 			return adapter.PreMatchReject
@@ -290,7 +317,7 @@ func (h *Outbound) ListenSerialNetworkPacket(ctx context.Context, destination M.
 	if err != nil {
 		return nil, netip.Addr{}, err
 	}
-	return iponly.NewPacketConn(h.logger, conn), newDestination, nil
+	return h.packetConn(conn), newDestination, nil
 }
 
 func (h *Outbound) IsEmpty() bool {

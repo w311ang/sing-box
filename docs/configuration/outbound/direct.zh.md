@@ -25,6 +25,21 @@ icon: material/alert-decagram
 
 ### 字段
 
+#### reject
+
+可选。目标地址满足任一条件时禁止直连。`ip_is_private` 与路由规则同名字段含义一致，包含回环和链路本地地址。`ip_cidr` 接受 IP 地址和网段。仅使用允许的 DNS 结果拨号，全部被拒绝时请求失败。不会检查公网地址是否属于本机。
+
+```json
+{
+  "type": "direct",
+  "tag": "direct",
+  "reject": {
+    "ip_is_private": true,
+    "ip_cidr": ["100.64.0.0/10"]
+  }
+}
+```
+
 #### override_address
 
 !!! failure "已在 sing-box 1.11.0 废弃"
