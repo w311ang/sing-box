@@ -191,3 +191,7 @@ require (
 	lukechampine.com/blake3 v1.3.0 // indirect
 	zombiezen.com/go/capnproto2 v2.18.2+incompatible // indirect
 )
+
+replace github.com/sagernet/sing => github.com/w311ang/sing v0.0.0-20261226211516-39fa818888bc
+
+replace github.com/sagernet/sing-tun => github.com/w311ang/sing-tun v0.0.0-20261226211516-7d8a67219bac
