@@ -284,6 +284,7 @@ func (s *StartedService) StartOrReloadService(ctx context.Context, profileConten
 		s.serviceAccess.Unlock()
 		return err
 	}
+	logSFAFeatures(instance.logFactory.Logger())
 	instance.urlTestHistoryStorage.AddUpdateHook(s.urlTestSubscriber)
 	if instance.clashMode != nil {
 		instance.clashMode.AddUpdateHook(s.clashModeSubscriber)
