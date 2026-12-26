@@ -2,6 +2,7 @@ package iponly
 
 import (
 	"net"
+	"net/netip"
 	"os"
 
 	"github.com/sagernet/sing/common/buf"
@@ -13,7 +14,8 @@ import (
 
 type PacketConn struct {
 	N.NetPacketConn
-	logger logger.Logger
+	logger           logger.Logger
+	CheckDestination func(netip.Addr) error
 }
 
 func NewPacketConn(logger logger.Logger, conn net.PacketConn) *PacketConn {
@@ -29,6 +31,11 @@ func (c *PacketConn) WriteTo(p []byte, addr net.Addr) (n int, err error) {
 		c.logger.Debug("dropped packet to non-IP destination ", destination)
 		return len(p), nil
 	}
+	if c.CheckDestination != nil {
+		if err := c.CheckDestination(destination.Addr); err != nil {
+			return 0, err
+		}
+	}
 	return c.NetPacketConn.WriteTo(p, addr)
 }
 
@@ -37,6 +44,12 @@ func (c *PacketConn) WritePacket(buffer *buf.Buffer, destination M.Socksaddr) er
 		buffer.Release()
 		c.logger.Debug("dropped packet to non-IP destination ", destination)
 		return nil
+	}
+	if c.CheckDestination != nil {
+		if err := c.CheckDestination(destination.Addr); err != nil {
+			buffer.Release()
+			return err
+		}
 	}
 	return c.NetPacketConn.WritePacket(buffer, destination)
 }
@@ -50,6 +63,9 @@ func (c *PacketConn) CreatePacketBatchWriter() (N.PacketBatchWriter, bool) {
 }
 
 func (c *PacketConn) CreateConnectedPacketBatchWriter() (N.ConnectedPacketBatchWriter, bool) {
+	if c.CheckDestination != nil {
+		return nil, false
+	}
 	return bufio.CreateConnectedPacketBatchWriter(c.NetPacketConn)
 }
 
@@ -71,12 +87,25 @@ func (w *packetBatchWriter) WritePacketBatch(buffers []*buf.Buffer, destinations
 		buf.ReleaseMulti(buffers)
 		return os.ErrInvalid
 	}
+	// The policy only depends on the IP. Reuse its verdict within this batch.
+	var lastIP netip.Addr
+	var rejected bool
 	writeIndex := 0
 	for index, destination := range destinations {
 		if !destination.IsIP() {
 			buffers[index].Release()
 			w.logger.Debug("dropped packet to non-IP destination ", destination)
 			continue
+		}
+		if w.CheckDestination != nil {
+			if destination.Addr != lastIP {
+				lastIP = destination.Addr
+				rejected = w.CheckDestination(lastIP) != nil
+			}
+			if rejected {
+				buffers[index].Release()
+				continue
+			}
 		}
 		buffers[writeIndex] = buffers[index]
 		destinations[writeIndex] = destination

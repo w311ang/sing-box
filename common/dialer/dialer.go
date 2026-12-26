@@ -17,6 +17,7 @@ import (
 )
 
 type Options struct {
+	Reject                  *DestinationReject
 	Context                 context.Context
 	Options                 option.DialerOptions
 	RemoteIsDomain          bool
@@ -57,10 +58,12 @@ func NewWithOptions(options Options) (N.Dialer, error) {
 		}
 		dialer = NewDefaultOutboundDetour(outboundManager)
 	} else {
-		dialer, err = NewDefault(options.Context, dialOptions)
+		base, err := NewDefault(options.Context, dialOptions)
 		if err != nil {
 			return nil, err
 		}
+		base.reject = options.Reject
+		dialer = base
 	}
 	if options.RemoteIsDomain && (!hasDetour || options.ResolverOnDetour || dialOptions.DomainResolver != nil && dialOptions.DomainResolver.Server != "") {
 		var (

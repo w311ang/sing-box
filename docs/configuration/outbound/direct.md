@@ -25,6 +25,21 @@ icon: material/alert-decagram
 
 ### Fields
 
+#### reject
+
+Optional. Reject direct destinations matching either condition. `ip_is_private` uses the route rule definition, including loopback and link-local addresses. `ip_cidr` accepts IP addresses and prefixes. Only allowed DNS answers are used for dialing. If none remain, the request fails. This does not check ownership of public interface addresses.
+
+```json
+{
+  "type": "direct",
+  "tag": "direct",
+  "reject": {
+    "ip_is_private": true,
+    "ip_cidr": ["100.64.0.0/10"]
+  }
+}
+```
+
 #### override_address
 
 !!! failure "Deprecated in sing-box 1.11.0"
