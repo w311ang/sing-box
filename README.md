@@ -1,5 +1,7 @@
 # sing-box
 
+[定制分支说明及构建方式](FORK.md)
+
 The universal proxy platform.
 
 [![Packaging status](https://repology.org/badge/vertical-allrepos/sing-box.svg)](https://repology.org/project/sing-box/versions)
