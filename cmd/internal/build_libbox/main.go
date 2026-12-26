@@ -164,6 +164,9 @@ func buildAndroid() {
 	bindTarget := getAndroidBindTarget()
 
 	// Build main variant (SDK 24)
+	if os.Getenv("SFA_CPU_LOG") == "1" {
+		sharedTags = append(sharedTags, "sfa_cpu_log")
+	}
 	mainTags := append([]string{}, sharedTags...)
 	// mainTags = append(mainTags, memcTags...)
 	if debugEnabled {
