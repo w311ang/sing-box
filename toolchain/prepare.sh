@@ -10,5 +10,5 @@ export PATH="$GOROOT/bin:$PATH"
 if [[ ${STOCK_RUNTIME:-false} != true ]]; then
   git -C "$GOROOT" apply "$fork/toolchain/go-852165.patch"
 fi
-cp "$fork/toolchain/sfa_cpu.go" "$GOROOT/src/runtime/"
+cp "$fork/toolchain/sfa_cpu.go.in" "$GOROOT/src/runtime/sfa_cpu.go"
 export SFA_CPU_LOG=1
