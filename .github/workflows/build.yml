@@ -11,25 +11,15 @@ on:
         description: "Build type"
         required: true
         type: choice
-        default: "All"
+        default: "Android"
         options:
           - All
           - Binary
           - Android
-          - Windows
-          - Linux
-          - Apple
-          - Apple-release
-          - iOS
-          - macOS
-          - tvOS
-          - macOS-standalone
-          - iOS-jailbreak
-          - publish-android
-      test_message:
-        description: "TestFlight test message"
-        required: false
-        type: string
+      stock_runtime:
+        description: "跳过 Go CPU 修复，保留诊断日志"
+        type: boolean
+        default: false
   push:
     branches:
       - stable
@@ -54,7 +44,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: 1.26.12
+          go-version: 1.27.5
           cache: false
       - name: Cache Go modules
         uses: actions/cache/restore@v4
@@ -71,12 +61,18 @@ jobs:
       - name: Check input version
         if: github.event_name == 'workflow_dispatch'
         run: |-
-          echo "version=${{ inputs.version }}"
-          echo "version=${{ inputs.version }}" >> "$GITHUB_ENV"
+          [[ "$VERSION" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]] || exit 1
+          echo "version=$VERSION" >> "$GITHUB_ENV"
+        env:
+          VERSION: ${{ inputs.version }}
       - name: Calculate version
         if: github.event_name != 'workflow_dispatch'
         run: |-
-          go run -v ./cmd/internal/read_tag --ci --nightly
+          # Use the pinned SFA release, independent of snapshot and archive tags.
+          git submodule update --init clients/android
+          version=$(sed -n 's/^VERSION_NAME=//p' clients/android/version.properties)
+          [[ "$version" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]] || exit 1
+          echo "version=$version" >> "$GITHUB_ENV"
       - name: Set outputs
         id: outputs
         run: |-
@@ -145,7 +141,7 @@ jobs:
         if: ${{ ! matrix.legacy_win7 }}
         uses: actions/setup-go@v5
         with:
-          go-version: 1.26.12
+          go-version: 1.27.5
           cache: false
       - name: Cache Go modules
         uses: actions/cache/restore@v4
@@ -359,7 +355,7 @@ jobs:
           PKG_VERSION="${PKG_VERSION//-/\~}"
           echo "PKG_VERSION=${PKG_VERSION}" >> "${GITHUB_ENV}"
       - name: Package DEB
-        if: matrix.debian != ''
+        if: matrix.debian != '' && vars.ENABLE_GPG_SIGNING == 'true'
         run: |
           set -xeuo pipefail
           sudo gem install fpm
@@ -376,7 +372,7 @@ jobs:
           EOF
           debsigs --sign=origin -k ${{ secrets.GPG_KEY_ID }} --gpgopts '--pinentry-mode loopback --passphrase "${{ secrets.GPG_PASSPHRASE }}"' dist/*.deb
       - name: Package RPM
-        if: matrix.rpm != ''
+        if: matrix.rpm != '' && vars.ENABLE_GPG_SIGNING == 'true'
         run: |-
           set -xeuo pipefail
           sudo gem install fpm
@@ -699,7 +695,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: 1.26.12
+          go-version: 1.27.5
           cache: false
       - name: Cache Go modules
         uses: actions/cache@v4
@@ -721,6 +717,15 @@ jobs:
         run: |-
           git ls-remote --exit-code --tags origin v${{ needs.calculate_version.outputs.version }} || echo "PUBLISHED=false" >> "$GITHUB_ENV"
           git tag v${{ needs.calculate_version.outputs.version }} -f
+      - name: Prepare isolated Android Go toolchain
+        env:
+          STOCK_RUNTIME: ${{ inputs.stock_runtime }}
+        run: |
+          source toolchain/prepare.sh
+          echo "GOROOT=$GOROOT" >> "$GITHUB_ENV"
+          echo "GOTOOLCHAIN=local" >> "$GITHUB_ENV"
+          echo "SFA_CPU_LOG=$SFA_CPU_LOG" >> "$GITHUB_ENV"
+          echo "$GOROOT/bin" >> "$GITHUB_PATH"
       - name: Build library
         run: |-
           make lib_install
@@ -763,7 +768,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: 1.26.12
+          go-version: 1.27.5
           cache: false
       - name: Cache Go modules
         uses: actions/cache/restore@v4
@@ -832,9 +837,14 @@ jobs:
           mkdir -p clients/android/app/libs
           cp *.aar clients/android/app/libs
           cd clients/android
+          set -euo pipefail
+          test -n "$KEYSTORE" && test -n "$LOCAL_PROPERTIES" || exit 1
+          printf '%s' "$KEYSTORE" | base64 -d > app/release.keystore
+          unset KEYSTORE
           ./gradlew --build-cache --parallel ${{ matrix.task }}
         env:
           ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+          KEYSTORE: ${{ secrets.KEYSTORE }}
           LOCAL_PROPERTIES: ${{ secrets.LOCAL_PROPERTIES }}
       - name: Prepare upload
         run: |-
@@ -856,7 +866,7 @@ jobs:
           path: 'dist'
   publish_android:
     name: Publish Android
-    if: github.event_name == 'workflow_dispatch' && inputs.build == 'publish-android' && (github.ref == 'refs/heads/stable' || github.ref == 'refs/heads/testing')
+    if: ${{ false }} # No publishing or vendor signing credentials in this fork.
     runs-on: ubuntu-latest
     needs:
       - calculate_version
@@ -955,7 +965,7 @@ jobs:
           LOCAL_PROPERTIES: ${{ secrets.LOCAL_PROPERTIES }}
   build_windows_client:
     name: Build Windows client (${{ matrix.desktop_arch }})
-    if: (github.event_name != 'workflow_dispatch' || inputs.build == 'All' || inputs.build == 'Windows') && github.ref != 'refs/heads/oldstable'
+    if: ${{ false }} # No publishing or vendor signing credentials in this fork.
     runs-on: windows-latest
     needs:
       - calculate_version
@@ -1071,7 +1081,7 @@ jobs:
           path: 'dist'
   build_linux_client:
     name: Build Linux client (${{ matrix.desktop_arch }})
-    if: (github.event_name != 'workflow_dispatch' || inputs.build == 'All' || inputs.build == 'Linux') && github.ref != 'refs/heads/oldstable'
+    if: ${{ false }} # No publishing or vendor signing credentials in this fork.
     runs-on: ubuntu-26.04
     needs:
       - calculate_version
@@ -1242,7 +1252,7 @@ jobs:
   build_apple_library:
     name: Build Apple library (${{ matrix.artifact }})
     runs-on: ${{ matrix.build && 'xcode-27' || 'ubuntu-latest' }}
-    if: github.event_name != 'workflow_dispatch' || inputs.build == 'All' || inputs.build == 'Apple' || inputs.build == 'Apple-release' || inputs.build == 'iOS' || inputs.build == 'macOS' || inputs.build == 'tvOS' || inputs.build == 'macOS-standalone' || inputs.build == 'iOS-jailbreak'
+    if: ${{ false }}
     needs:
       - calculate_version
     strategy:
@@ -1313,7 +1323,7 @@ jobs:
   build_apple:
     name: Build Apple release clients
     runs-on: ${{ matrix.if && 'xcode-27' || 'ubuntu-latest' }}
-    if: github.event_name != 'workflow_dispatch' || inputs.build == 'All' || inputs.build == 'Apple-release' || inputs.build == 'macOS-standalone' || inputs.build == 'iOS-jailbreak'
+    if: ${{ false }} # No publishing or vendor signing credentials in this fork.
     needs:
       - calculate_version
       - build_apple_library
@@ -1647,7 +1657,7 @@ jobs:
   build_apple_app_store:
     name: Build Apple App Store clients
     runs-on: ${{ matrix.if && 'xcode-27' || 'ubuntu-latest' }}
-    if: github.event_name == 'workflow_dispatch' && (inputs.build == 'All' || inputs.build == 'Apple' || inputs.build == 'iOS' || inputs.build == 'macOS' || inputs.build == 'tvOS')
+    if: ${{ false }} # No publishing or vendor signing credentials in this fork.
     needs:
       - calculate_version
       - build_apple_library
@@ -1694,7 +1704,7 @@ jobs:
     steps: *build_apple_steps
   upload:
     name: Upload builds
-    if: "!failure() && github.event_name == 'workflow_dispatch' && (inputs.build == 'All' || inputs.build == 'Binary' || inputs.build == 'Android' || inputs.build == 'Windows' || inputs.build == 'Linux' || inputs.build == 'Apple-release' || inputs.build == 'macOS-standalone' || inputs.build == 'iOS-jailbreak')"
+    if: ${{ false }} # No publishing or vendor signing credentials in this fork.
     runs-on: ubuntu-latest
     permissions:
       contents: write
