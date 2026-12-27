@@ -60,7 +60,7 @@ jobs:
           java-version: 17
       - name: Set tag
         run: |-
-          git tag v1.14.10 -f
+          git tag v1.14.11 -f
       - name: Prepare isolated Android Go toolchain
         env:
           STOCK_RUNTIME: ${{ inputs.stock_runtime }}
@@ -139,7 +139,7 @@ jobs:
           java-version: 17
       - name: Set tag
         run: |-
-          git tag v1.14.10 -f
+          git tag v1.14.11 -f
       - name: Download libraries
         uses: actions/download-artifact@v4
         with:
