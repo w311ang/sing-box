@@ -1,18 +1,18 @@
-# 1.14.11 定制构建
+# 正式版定制构建
 
-核心分支为 `sfa-1.14.11`。基于 SagerNet/sing-box v1.14.11，保留上游模块路径。直接在核心维护 [direct.reject](docs/configuration/outbound/direct.zh.md#reject)、UDP 连接跟踪和 TLS 默认值。应用层改动分别保存在以下仓库。
+核心在 [stable](https://github.com/w311ang/sing-box/tree/stable) 维护 [direct.reject](docs/configuration/outbound/direct.zh.md#reject)、UDP 批量连接跟踪和 TLS 默认值。仅合并官方正式版标签及其指定的依赖提交。
 
-| 仓库 | 固定方式 | 改动 |
+| 仓库 | 核心固定方式 | 改动 |
 |---|---|---|
-| [sing](https://github.com/w311ang/sing/tree/sfa-1.14.10) | go.mod replace | Android 接口枚举缺失时尝试按名称绑定 |
-| [sing-tun](https://github.com/w311ang/sing-tun/tree/sfa-1.14.10) | go.mod replace | 非特权 ICMP 的 TTL 和错误回传 |
-| [SFA](https://github.com/w311ang/sing-box-for-android/tree/sfa-1.14.11) | clients/android 子模块 | 系统 DNS 重试和备份兼容 |
+| [sing](https://github.com/w311ang/sing/tree/main) | go.mod replace | Android 接口枚举缺失时按名称绑定 |
+| [sing-tun](https://github.com/w311ang/sing-tun/tree/main) | go.mod replace | 非特权 ICMP 的 TTL 和错误回传 |
+| [SFA](https://github.com/w311ang/sing-box-for-android/tree/main) | clients/android 子模块 | 系统 DNS 重试和备份兼容 |
 
 ## 构建
 
-推送核心分支会运行 fork.yml 的测试和 Linux amd64 构建。上游 build.yml 仍保留。签名 APK 由 [SFA 签名入口](https://github.com/w311ang/sing-box-for-android/tree/ci-sfa-1.14.11) 调用核心的 sfa.yml。入口固定工作流和源码的完整提交号，签名凭据留在 SFA 仓库。只向受信任、经过审阅的提交传入凭据。更新核心时将入口中的两个提交号一起更新并推送。旧 icmp-recverr-1.14.10-go127 分支保持独立。
+使用核心仓库的 [Build](https://github.com/w311ang/sing-box/actions/workflows/build.yml)。推送 stable 时从固定子模块的 version.properties 读取版本，打包时按上游逻辑检出 SFA main。手动选择 stable、Android 并输入对应的版本号（如 1.14.11），使用核心固定的客户端提交。发布前确认两个提交一致。签名使用核心仓库的 KEYSTORE 和 LOCAL_PROPERTIES。仅上传构建产物，禁用自动发布和缺少厂商签名凭据的任务。
 
-本地 Android 构建使用 Go 1.27.5、NDK r28 和 JDK 17，在核心根目录运行以下命令。工具链脚本使用 Bash，建议在子 shell 里执行。
+在核心根目录使用 Go 1.27.5、NDK r28 和 JDK 17 构建 Android 库。
 
 ```bash
 git submodule update --init clients/android
@@ -24,8 +24,11 @@ git submodule update --init clients/android
 )
 ```
 
-只有 Go 运行时的 [CL 852165](https://go-review.googlesource.com/c/go/+/852165) 需要在临时工具链上应用补丁。设置 STOCK_RUNTIME=true 可跳过运行时修复，同时保留 ARM64 特性日志。一般 CLI 构建无需这个步骤。
+临时 Go 工具链应用 [CL 852165](https://go-review.googlesource.com/c/go/+/852165)。手动构建的 stock_runtime 选项跳过该修复，保留 ARM64 诊断日志。
 
 ## 升级
 
-先在各仓库对应基线上移植仍需要的提交并测试。更新 go.mod 中的两个伪版本与 go.sum，再检出所需的 Android 提交并提交子模块指针。检查上游是否已包含批量收发和 Go 运行时修复，避免重复移植。最后更新签名入口，验证 APK 证书后再安装。
+1. 给当前定制提交打版本快照标签 vX.Y.Z-custom.N。旧分支快照另存于 archive/ 下。
+2. 检查官方 sing-box 正式版标签的 go.mod 和 clients/android 指针。仅在基线变化时，从相应 main 创建临时升级分支，合并官方指定提交并通过 PR 合回 main。
+3. 从 stable 创建临时分支，合并官方正式版标签。核对定制差异和 CI，更新所需的替换版本、go.sum 和客户端指针。
+4. 测试后用合并提交将 PR 合入 stable。核对构建产物、APK 签名和版本，再清理临时分支。
