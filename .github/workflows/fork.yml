@@ -1,7 +1,7 @@
 name: Fork core
 on:
   push:
-    branches: [sfa-1.14.10]
+    branches: [sfa-1.14.11]
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,7 +18,7 @@ jobs:
       - run: go test -mod=readonly ./common/dialer ./common/iponly ./protocol/direct ./protocol/group ./route/... ./option ./daemon
       - name: Build CLI
         run: |
-          go build -mod=readonly -trimpath -tags "$(cat release/DEFAULT_BUILD_TAGS_OTHERS)" -ldflags "-X github.com/sagernet/sing-box/constant.Version=1.14.10 -checklinkname=0 -s -w" -o dist/sing-box ./cmd/sing-box
+          go build -mod=readonly -trimpath -tags "$(cat release/DEFAULT_BUILD_TAGS_OTHERS)" -ldflags "-X github.com/sagernet/sing-box/constant.Version=1.14.11 -checklinkname=0 -s -w" -o dist/sing-box ./cmd/sing-box
           dist/sing-box version
       - uses: actions/upload-artifact@v4
         with:
